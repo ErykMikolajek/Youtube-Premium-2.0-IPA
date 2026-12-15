@@ -311,7 +311,28 @@ jobs:
         if: ${{ inputs.ytuhd }}
         run: |
           cd YTUHD
-          brew install meson ninja
+          brew install meson ninja llvm
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          export THEOS_SDK="$(find "$THEOS/sdks" -maxdepth 1 -type d -name 'iPhoneOS*.sdk' | sort -V | tail -n 1)"
+          if [ -z "$THEOS_SDK" ]; then
+            echo "::error::No iOS SDK found in $THEOS/sdks"
+            exit 1
+          fi
+          sed -i \
+            -e 's|SDK="$(xcrun --sdk iphoneos --show-sdk-path)"|SDK="$THEOS_SDK"|' \
+            -e 's|CC="$(xcrun --sdk iphoneos --find clang)"|CC="$(command -v clang)"|' \
+            -e 's|CXX="$(xcrun --sdk iphoneos --find clang++)"|CXX="$(command -v clang++)"|' \
+            -e 's|AR="$(xcrun --sdk iphoneos --find ar)"|AR="$(command -v llvm-ar)"|' \
+            -e 's|STRIP="$(xcrun --sdk iphoneos --find strip)"|STRIP="$(command -v llvm-strip)"|' \
+            -e 's|NM="$(xcrun --sdk iphoneos --find nm)"|NM="$(command -v llvm-nm)"|' \
+            -e 's|sysctl -n hw.ncpu|nproc|' \
+            vendor/build_libvpx.sh vendor/build_dav1d.sh
+          sed -i \
+            -e 's|-miphoneos-version-min=$MIN_IOS -isysroot $SDK|-miphoneos-version-min=$MIN_IOS -isysroot $SDK -target arm64-apple-ios$MIN_IOS|' \
+            -e "s/'-arch', 'arm64',/'--target=arm64-apple-ios11.0',/g" \
+            -e "s/ar     = 'ar'/ar     = 'llvm-ar'/" \
+            -e "s/strip  = 'strip'/strip  = 'llvm-strip'/" \
+            vendor/build_libvpx.sh vendor/build_dav1d.sh
           make libvpx dav1d
           make clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless SIDELOAD=1
           mv packages/*.deb ${{ github.workspace }}/ytuhd.deb
