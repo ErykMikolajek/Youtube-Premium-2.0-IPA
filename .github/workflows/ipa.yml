@@ -311,8 +311,8 @@ jobs:
         if: ${{ inputs.ytuhd }}
         run: |
           cd YTUHD
-          brew install meson ninja llvm
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          brew install meson ninja llvm lld
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
           export THEOS_SDK="$(find "$THEOS/sdks" -maxdepth 1 -type d -name 'iPhoneOS*.sdk' | sort -V | tail -n 1)"
           if [ -z "$THEOS_SDK" ]; then
             echo "::error::No iOS SDK found in $THEOS/sdks"
@@ -333,7 +333,13 @@ jobs:
             -e "s/ar     = 'ar'/ar     = 'llvm-ar'/" \
             -e "s/strip  = 'strip'/strip  = 'llvm-strip'/" \
             vendor/build_libvpx.sh vendor/build_dav1d.sh
-          sed -i '/--target=arm64-darwin-gcc/a\    --enable-external-build \\' vendor/build_libvpx.sh
+          # Skip Xcode discovery during configure and restore the archive rule for make.
+          sed -i \
+            -e '/--target=arm64-darwin-gcc/a\    --enable-external-build \\' \
+            -e '/^make /s/ libvpx\.a$/ CONFIG_EXTERNAL_BUILD=no libvpx.a/' \
+            vendor/build_libvpx.sh
+          # Meson links iOS test binaries during dav1d configuration.
+          sed -i "/^\[binaries\]$/a c_ld = 'lld'" vendor/build_dav1d.sh
           make libvpx dav1d
           make clean package DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless SIDELOAD=1
           mv packages/*.deb ${{ github.workspace }}/ytuhd.deb
